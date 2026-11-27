@@ -1,0 +1,9 @@
+**
+!Dockerfile
+!requirements.txt
+!app/
+!app/*.py
+!app/notice.txt
+!tests/
+!tests/fixtures/
+!tests/fixtures/bad_notice.py

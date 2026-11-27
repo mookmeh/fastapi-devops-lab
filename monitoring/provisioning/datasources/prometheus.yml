@@ -1,0 +1,9 @@
+apiVersion: 1
+datasources:
+  - name: Notice Prometheus
+    type: prometheus
+    uid: notice-prom
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false

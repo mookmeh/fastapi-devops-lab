@@ -1,0 +1,36 @@
+# Reference workflow for an explicitly registered, local Windows runner.
+name: Verify and deploy locally
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: notice-local-host
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Windows, X64, notice-lab]
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test, deploy and inspect monitoring on the local host
+        shell: powershell
+        run: |
+          $env:NO_PROXY = '127.0.0.1,localhost'
+          $venv = Join-Path $env:RUNNER_TEMP 'notice-python'
+          python -m venv $venv
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $interpreter = Join-Path $venv 'Scripts\python.exe'
+          & $interpreter -m pip install --disable-pip-version-check -r requirements.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $interpreter scripts/pipeline.py
+          exit $LASTEXITCODE

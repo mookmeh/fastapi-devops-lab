@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: Notice
+    type: file
+    options:
+      path: /var/lib/notice-dashboards
