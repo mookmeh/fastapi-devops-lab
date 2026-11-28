@@ -22,6 +22,8 @@ class NoticeAPITests(unittest.TestCase):
         self.assertEqual(self.get_json("/health/ready"), {"status": "ready"})
 
     def test_user_can_read_a_notice(self):
-        notice = self.get_json("/notice")["notice"]
+        payload = self.get_json("/notice")
+        self.assertIn("notice", payload, "Response is missing the notice field")
+        notice = payload["notice"]
         self.assertIsInstance(notice, str)
         self.assertTrue(notice.strip())

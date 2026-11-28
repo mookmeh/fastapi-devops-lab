@@ -1,6 +1,21 @@
-# Local release verification
+# Release verification
 
-The Windows demo ran end to end on 27 November 2026 using FastAPI/Uvicorn, Prometheus 3.5.1 and Grafana OSS 12.3.3. The Python release host and monitoring services listened on loopback. GitHub is used for source and evidence storage.
+## Docker and GitHub Actions implementation, 28 November 2026
+
+| Check | Observed result |
+| --- | --- |
+| Compose configuration | Docker Compose validated the local build configuration and resolved the staging configuration to `api`, `prometheus` and `grafana`. |
+| Workflow validation | actionlint 1.7.12 accepted the active [release workflow](../.github/workflows/release.yml). |
+| Release decisions | All five tests passed locally. They use a simulated Docker command interface to cover failure and interruption cases. |
+| Real application and monitoring | On Windows, the native demo rejected the broken HTTP response and tested the restored service. Grafana returned numeric values for all six panels on both provisioned dashboards. At one sample, scrape availability was 1 and the scrape collected 30 samples. |
+| Docker runtime | The installed Docker Desktop Linux engine returned HTTP 500 for its server version. The container build, Compose deployment and container rollback drill are pending runtime verification. |
+| Hosted staging | Hosted execution is opt-in and was left off. There is no hosted run result for this implementation. |
+
+With access to a Linux Docker engine, the [README](../README.md) gives the local build, rollback drill and staging verification commands. For a hosted run, the workflow records the tested commit and staging containers in the job summary after both dashboard checks pass.
+
+## Native Windows run, 27 November 2026
+
+The Windows demo ran end to end on 27 November 2026 using FastAPI/Uvicorn, Prometheus 3.5.1 and Grafana OSS 12.3.3. The Python release host and monitoring services listened on loopback.
 
 | Experiment | Observation |
 | --- | --- |

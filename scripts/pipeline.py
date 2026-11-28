@@ -1,4 +1,4 @@
-"""Run the same release pipeline interactively and on the self-hosted runner."""
+"""Run the native Windows release pipeline from a local terminal."""
 from pathlib import Path
 import subprocess
 import sys

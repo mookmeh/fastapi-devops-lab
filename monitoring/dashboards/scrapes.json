@@ -1,0 +1,31 @@
+{
+  "uid": "notice-scrapes",
+  "title": "Notice API scrape health",
+  "schemaVersion": 39,
+  "version": 1,
+  "timezone": "browser",
+  "refresh": "5s",
+  "time": {"from": "now-15m", "to": "now"},
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Scrape duration",
+      "description": "Time Prometheus spent collecting one response from the API metrics endpoint.",
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "notice-prom"},
+      "fieldConfig": {"defaults": {"unit": "s", "min": 0}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "scrape_duration_seconds{job=\"notice-api\"}"}]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Samples per scrape",
+      "description": "Number of metric samples Prometheus read in each scrape of the API.",
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "notice-prom"},
+      "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "scrape_samples_scraped{job=\"notice-api\"}"}]
+    }
+  ]
+}

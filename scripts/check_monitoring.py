@@ -12,21 +12,31 @@ def get(url):
         return json.load(response)
 
 
+def panel_values(grafana, uid):
+    panels = get(f"{grafana}/dashboards/uid/{uid}")["dashboard"]["panels"]
+    values = {}
+    for panel in panels:
+        datasource = panel["datasource"]["uid"]
+        query_url = f"{grafana}/datasources/proxy/uid/{datasource}/api/v1/query?"
+        query = panel["targets"][0]["expr"]
+        result = get(query_url + urlencode({"query": query}))["data"]["result"]
+        values[panel["title"]] = float(result[0]["value"][1])
+    return values
+
+
 def main():
     grafana = "http://127.0.0.1:3000/api"
-    query_url = f"{grafana}/datasources/proxy/uid/notice-prom/api/v1/query?"
     deadline = time.monotonic() + 120
     last = "starting"
     while time.monotonic() < deadline:
         try:
             get("http://127.0.0.1:8000/notice")
-            panels = get(grafana + "/dashboards/uid/notice-api")["dashboard"]["panels"]
-            values = {}
-            for panel in panels:
-                query = panel["targets"][0]["expr"]
-                result = get(query_url + urlencode({"query": query}))["data"]["result"]
-                values[panel["title"]] = float(result[0]["value"][1])
-            if all(math.isfinite(v) for v in values.values()) and values["Prometheus scrape availability"] == 1 and values["Request rate"] > 0:
+            values = panel_values(grafana, "notice-api")
+            values.update(panel_values(grafana, "notice-scrapes"))
+            if (all(math.isfinite(v) for v in values.values())
+                    and values["Prometheus scrape availability"] == 1
+                    and values["Request rate"] > 0
+                    and values["Samples per scrape"] > 0):
                 print(json.dumps(values, indent=2))
                 return
             last = values

@@ -33,9 +33,11 @@ def main():
                 input=f"FROM {good}\nCOPY tests/fixtures/bad_notice.py /srv/bad_notice.py\n"
                       'CMD ["python","-m","uvicorn","bad_notice:app","--host","0.0.0.0","--port","8000"]\n')
             result = subprocess.run([*release, bad, *options], cwd=ROOT, env=env,
-                                    text=True, stdout=subprocess.PIPE)
+                                    text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             print(result.stdout, flush=True)
             events = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
+            if "Response is missing the notice field" not in result.stdout:
+                raise RuntimeError("The broken image did not reach the expected HTTP contract failure")
             if (result.returncode == 0 or {"restored": good, "rejected": bad} not in events
                     or (state / "pending").exists() or (state / "current").read_text() != good):
                 raise RuntimeError("Expected the candidate to be rejected and the previous release restored")

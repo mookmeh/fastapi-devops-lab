@@ -1,0 +1,62 @@
+name: Test and deploy the notice API
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    # Both triggers stay off until the owner enables hosted minutes.
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (vars.HOSTED_RELEASE_MODE == 'auto' ||
+      (vars.HOSTED_RELEASE_MODE == 'manual' && github.event_name == 'workflow_dispatch'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      API_IMAGE: notice-api:${{ github.sha }}
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Validate Compose and test release decisions
+        run: |
+          password=$(openssl rand -hex 32)
+          echo "::add-mask::$password"
+          echo "GRAFANA_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+          GRAFANA_ADMIN_PASSWORD="$password" docker compose config --quiet
+          python3 -m unittest discover -s tests/release -v
+
+      - name: Build the API image for this commit
+        run: docker build --build-arg NOTICE_RELEASE="$GITHUB_SHA" --tag "$API_IMAGE" .
+
+      - name: Test the API, dashboards and rollback in an isolated Compose project
+        run: python3 scripts/drill.py
+
+      - name: Deploy the tested image to staging
+        run: |
+          python3 scripts/release.py "$API_IMAGE" --project notice-staging --state "$RUNNER_TEMP/staging"
+          curl --fail --silent --show-error http://127.0.0.1:8000/version | jq -e --arg sha "$GITHUB_SHA" '.release == $sha'
+
+      - name: Verify the staging dashboards
+        run: python3 scripts/check_monitoring.py
+
+      - name: Record the staging deployment
+        run: |
+          echo "Verified staging commit \`$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+          echo '~~~text' >> "$GITHUB_STEP_SUMMARY"
+          docker compose -p notice-staging -f compose.yaml ps >> "$GITHUB_STEP_SUMMARY"
+          echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Stop the temporary staging deployment
+        if: always() && env.GRAFANA_ADMIN_PASSWORD != ''
+        run: docker compose -p notice-staging -f compose.yaml down --volumes

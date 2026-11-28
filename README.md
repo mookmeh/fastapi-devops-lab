@@ -1,14 +1,70 @@
-# Automated Deployment & Monitoring for a FastAPI Application
+# Automated Deployment & Monitoring for a FastAPI Application | Personal Project
 
-A local release pipeline for a team notice API. A deliberately broken release returns HTTP 200 and passes readiness, yet changes the JSON field its clients depend on. The pipeline catches the regression, restores the last verified release and checks it over HTTP.
+**Tech Stack: Python, FastAPI, Docker, GitHub Actions, Prometheus, Grafana**
 
-**Runtime** — Python, FastAPI, Uvicorn, Prometheus and Grafana OSS. Windows runs the verified release pipeline. Docker Compose is also provided for Linux containers. Application releases, monitoring data and credentials stay on the host. [Verification results](docs/verification.md) · [คู่มือภาษาไทย](LEARNING-PATH.md)
+Containerized services using Docker Compose, built a CI/CD pipeline for testing and deployment, and implemented health checks, rollback procedures, and monitoring dashboards.
 
-![Grafana dashboard during a local notice-service failure and recovery](docs/grafana-dashboard.png)
+The service serves one team notice. A client expects `GET /notice` to return a nonempty `notice` field. The API can remain healthy while a release breaks this contract. That failure drives the rollback exercise.
 
-## Run the end-to-end demo on Windows x64
+**Verification.** The [recorded results](docs/verification.md) identify which checks ran locally. The hosted staging job is opt-in. [คู่มือภาษาไทย](LEARNING-PATH.md)
 
-From the repository root in PowerShell, use Python 3.11+ and free ports 8000, 9090 and 3000. The first run downloads the pinned Windows builds of Prometheus and Grafana, verifies their SHA-256 checksums and unpacks them in your user directory.
+## Run the stack on a Docker host
+
+From the repository root, use Docker with a Linux container engine, Compose v2, Python 3.11+ and free ports 8000, 9090 and 3000. Create the ignored `.env` once. Its password is for this local Grafana instance.
+
+```powershell
+python -c "from pathlib import Path; import secrets; Path('.env').open('x').write('GRAFANA_ADMIN_PASSWORD='+secrets.token_urlsafe(32)+'\n')"
+docker compose up --build --wait
+python -m unittest discover -s tests -v
+python scripts/check_monitoring.py
+```
+
+Read the [notice](http://127.0.0.1:8000/notice), then compare the [API dashboard](http://127.0.0.1:3000/d/notice-api) with the [scrape health dashboard](http://127.0.0.1:3000/d/notice-scrapes). The checker generates requests so the rate and latency graphs have samples. Run `docker compose down` to free the ports before the next exercise. The ordinary shutdown preserves the monitoring volumes.
+
+![Grafana showing notice request errors during a local failure and recovery](docs/grafana-dashboard.png)
+
+## Follow one release
+
+1. **Build.** GitHub Actions builds one API image identified by the commit SHA. The Dockerfile packages the app and its Python dependencies. Compose starts that image, Prometheus and Grafana on the same private network.
+2. **Test.** Five release-state tests cover success, failure and retry. A disposable Compose project then checks the API over HTTP. It deliberately deploys a candidate which returns `message` in place of `notice`. The container passes its readiness check, but the client test fails. The deploy script restores the prior image and runs the HTTP tests again.
+3. **Deploy to staging.** Only a successful drill advances the same image to a fresh Compose project on the GitHub-hosted Linux runner. The workflow checks the Docker image ID, the HTTP contract and the commit reported by `/version`. This is temporary staging. The job shuts down the stack and removes its staging volumes after verification.
+4. **Observe.** Prometheus scrapes `/metrics` every five seconds. One Grafana dashboard shows user request rate, 5xx percentage, p95 latency and scrape availability. A second shows how long Prometheus takes to collect metrics and how many samples it receives. The final check executes each dashboard query through Grafana.
+
+The [workflow](.github/workflows/release.yml) requires read-only repository access. Its hosted job is skipped while the repository variable `HOSTED_RELEASE_MODE` is unset. If the owner later confirms their billing settings, `manual` enables **Run workflow** on `main`. The value `auto` also enables qualifying pushes to `main`. Editing Markdown or files under `docs/` alone does not trigger a push build. The lab uses an ephemeral GitHub-hosted runner and does not require credentials to access a personal machine. [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
+
+## Rehearse a rollback locally
+
+On a Docker host, keep the three lab ports free and run these commands. The drill builds the intentionally broken image itself. Check the `rejected` and `restored` tags in the output. The failed test inside this exercise is expected. The drill exits successfully only after it verifies recovery.
+
+```powershell
+docker build -t notice-api:local .
+python scripts/drill.py
+```
+
+For a staging deployment that stays up on your own Docker host, use the same release script as CI. From a clean checkout, build each new commit under its own tag and keep earlier images available for rollback. The commands below use PowerShell and the `.env` created above.
+
+```powershell
+$revision = git rev-parse HEAD
+docker build --build-arg "NOTICE_RELEASE=$revision" --tag "notice-api:$revision" .
+python scripts/release.py "notice-api:$revision" --project notice-lab
+python scripts/check_monitoring.py
+```
+
+The last verified tag is stored in `.release/current`. A rejected update returns an error even after the previous API passes its tests again. Rollback covers the API image. The single-host service can briefly interrupt requests while replacing the container.
+
+## Read the code
+
+| Question | Source |
+| --- | --- |
+| What makes the API ready? | [FastAPI routes and metrics](app/main.py) · [HTTP client tests](tests/test_api.py) |
+| What runs in each container? | [Dockerfile](Dockerfile) · [Compose services](compose.yaml) |
+| What must pass before staging? | [GitHub Actions job](.github/workflows/release.yml) · [Rollback drill](scripts/drill.py) |
+| Which version does the deploy script restore? | [Release journal](scripts/release.py) · [Failure tests](tests/release/test_deploy.py) |
+| Where do the graphs get their data? | [Scrape configuration](monitoring/prometheus.yml) · [Application dashboard](monitoring/dashboards/notice.json) · [Scrape health dashboard](monitoring/dashboards/scrapes.json) |
+
+## Practice on Windows without a container engine
+
+The native demo exercises the same HTTP tests, release journal and dashboard checks with local processes. In PowerShell, with the three lab ports free, run the following. The first run downloads checksum-verified Windows builds of Prometheus and Grafana. Press Ctrl+C to stop the demo.
 
 ```powershell
 python -m venv .venv
@@ -16,48 +72,4 @@ python -m venv .venv
 .\.venv\Scripts\python.exe scripts/demo.py
 ```
 
-Open the [notice](http://127.0.0.1:8000/notice), [current release ID](http://127.0.0.1:8000/version) or [Grafana dashboard](http://127.0.0.1:3000/d/notice-api). The terminal reports the rejected release, the restored release ID and a live value for each dashboard panel. Leave it open to explore and press Ctrl+C to stop the services. Subsequent runs only need the last command. Local state defaults to `~/.notice-lab`. The dashboard supports anonymous viewing on loopback.
-
-## Follow a release
-
-1. **Package.** The publisher snapshots the application's Python and text files in a directory identified by a SHA-256 content digest. Python dependencies belong to the host environment and are pinned in `requirements.txt`.
-2. **Test.** The pipeline runs five release-state tests and a disposable real HTTP deployment. The drill deploys a good version, changes a JSON field in a copied candidate, checks that the candidate is rejected and verifies the restored release using `/version`.
-3. **Deploy.** The publisher submits the application to the local host's file queue. One host holds a lock and consumes the requests serially. It starts Uvicorn from the selected snapshot and checks the release ID, liveness, readiness and notice contract before marking the snapshot current. A single-host restart briefly interrupts traffic. If the first release fails, the API stops. For a later failure the host restarts and tests the previous release.
-4. **Observe.** Prometheus scrapes every five seconds. Grafana displays request rate, 5xx percentage, p95 latency and scrape availability. The pipeline generates traffic and executes all four panel queries through the provisioned Grafana data source.
-
-To release a change, keep the demo running, edit `app/notice.txt` and run the same pipeline in a second terminal. Compare `/version` and `/notice` before and after.
-
-```powershell
-.\.venv\Scripts\python.exe scripts/pipeline.py
-```
-
-The queue publisher and release host must use the same `NOTICE_STATE` directory. A request that times out may still be queued; inspect the release host log and `/version` before retrying. After a host restart, the service loads its last verified snapshot.
-
-## Repository and automation
-
-GitHub stores the source code and verification evidence in a private repository. The owner starts the pipeline locally with `scripts/pipeline.py`. An [inactive GitHub Actions example](examples/github-actions/local-release.yml) shows how the same script could be invoked by a self-hosted Windows runner. The example sits outside GitHub's workflow directory. Pushing to this repository does not execute code on the owner's machine or allocate a hosted runner. [GitHub Free](https://docs.github.com/en/get-started/learning-about-github/githubs-plans)
-
-## Linux container path
-
-With Docker Engine and Compose available, use the checked-in Compose files instead of starting the Windows services. Use a shell in the repository root. Create a local `.env` with a new random Grafana password once.
-
-```powershell
-python -c "from pathlib import Path; import secrets; Path('.env').open('x').write('GRAFANA_ADMIN_PASSWORD='+secrets.token_urlsafe(32)+'\n')"
-docker compose up --build --wait
-python -m unittest discover -s tests -v
-python scripts/check_monitoring.py
-docker compose down
-```
-
-To exercise the container-specific rollback path, run `docker build -t notice-api:local .` followed by `python scripts/drill.py` with the three ports available. Each disposable drill project has its own volumes. Docker verifies the image ID as well as the HTTP response. The native Windows path runs the same release-journal logic and HTTP contract.
-
-## Code and evidence
-
-| Component | Implementation |
-| --- | --- |
-| API, health endpoints, release ID, metrics | [FastAPI application](app/main.py) |
-| End-to-end pipeline | [Locally executed pipeline](scripts/pipeline.py) · [Actions example](examples/github-actions/local-release.yml) |
-| Native packaging and host | [Local releases](scripts/local.py) |
-| Rollback and failure cases | [Release journal](scripts/release.py) · [Release tests](tests/release/test_deploy.py) · [HTTP smoke tests](tests/test_api.py) |
-| Monitoring | [Prometheus scrape config](monitoring/prometheus.yml) · [Grafana dashboard JSON](monitoring/dashboards/notice.json) · [Live panel checks](scripts/check_monitoring.py) |
-| Walkthrough | [คู่มือภาษาไทย](LEARNING-PATH.md) · [First HTTP lab](LESSON-01.md) |
+While the demo is running, edit `app/notice.txt` and run `.\.venv\Scripts\python.exe scripts/pipeline.py` in a second terminal. Compare the release ID at `/version` before and after. [แบบฝึกหัด HTTP](LESSON-01.md)

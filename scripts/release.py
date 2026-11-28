@@ -25,7 +25,8 @@ def deploy(image, state, project, wait):
         expected = run("docker", "image", "inspect", "-f", "{{.Id}}", ref, capture_output=True).stdout.strip()
         if actual != expected:
             raise RuntimeError(f"Expected {expected}, running {actual}")
-        run(sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v", cwd=ROOT)
+        run(sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v", cwd=ROOT,
+            env={**env, "API_BASE_URL": "http://127.0.0.1:8000"})
         print(json.dumps({"verified": ref, "image_id": actual}), flush=True)
 
     def stop(ref):
